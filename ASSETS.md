@@ -28,27 +28,34 @@
 | 침대, 문, 카펫 | `roomBgSVG()` |
 | 목욕 비눗방울 연출 | `renderRoom()`의 `isBathing()` 분기 |
 | 할 말 있음 말풍선 아이콘 | `renderRoom()`의 `talkIcon` |
+| 눈물 제습기 (카펫에서 이어진 관 + 물높이 창) | `roomDeviceSVG()` |
+| 상단 글루미 초상화 | `index.html` `#portrait` (지금은 앉은 그림의 얼굴 부분을 잘라 씀) |
 
 ## 3. 정원
 | 에셋 | 교체 위치 |
 |---|---|
-| 꽃 인큐베이터 (유리 돔 + 받침) | `art.js` `slotSVG()` |
+| 정원 배경 (지하 정원, 둥근 채광창 빛, 자갈 바닥, 먼 밤 불빛) | `art.js` `gardenBgSVG()` |
+| 정원 바닥 꽃 (그림자 + 살랑임) | `gardenFlowerSVG()`, 숨은 자리 목록은 `GARDEN_SPOTS` |
+| 일반꽃 모양 6가지 (튤립·데이지·코스모스·양귀비·라벤더·미나리아재비) | `art.js` `NORMAL_LOOKS` (0번은 받은 그림, 나머지 임시 SVG) |
 | ~~꽃 단계: 새싹 / 정화꽃 / 일반꽃 / 시듦~~ | **받음** `assets/flower_*.png` (`art.js` `FLOWER_IMG`) |
 | 꽃 마름 상태 그림 | 지금은 그림에 누런 필터 (`town.js` `drawFlower()`) |
 | 표정 바리에이션 일러스트 | 웃음 / 무표정 / 시선 피하기 / 아픔 (지금은 앉은 그림 한 장) |
-| 눈물 가습기 (물높이가 보이는 통) | `index.html` `#humTank` |
-| 차 우리는 연출 (찻잔 + 김) | `art.js` `teaSVG()` |
+| 눈물 가습기 (물높이 창 + 노즐 김) | `humidifierSVG()` |
+| 차 마시는 찻잔 (김 + 들어 마시는 움직임) | `art.js` `teaCupSVG()`, 움직임은 `index.html` `.teacup` |
 
 ## 4. 동네 (아이소메트릭)
 | 에셋 | 교체 위치 |
 |---|---|
-| 땅 타일: 눈 / 산책로 / 공원 (정화도에 따라 회색으로 바래는 색) | `town.js` `drawTown()` |
+| 땅: 눈 / 산책로 / 공원 (정화도에 따라 회색으로 바래는 색) | `town.js` `drawGround()` |
 | 주민 집 5채 (슈·노바·데이지·디·핀): 외관 + 지붕 + 실내(가구만) | `drawBuilding()` |
 | 글루미 집: 외관 + 실내(룸과 같은 방) | `drawBuilding()` |
 | 카페, 도서관: 외관 + 실내 | `drawBuilding()` |
 | 공원 벤치 | `drawBench()` |
 | 심은 꽃: 정화꽃/일반꽃 × 건강/마름/시듦 | `drawFlower()` |
 | 혼잣말 말풍선 | `drawTown()` 끝부분 |
+| 정화 범위 고리 (하늘색 3단계) | `town.js` `drawPurifyWaves()` |
+| 지시한 장소 위 등불 | `drawVisitLanterns()` |
+| 산책 중 글루미 상태 상자 | `drawGloomyStatus()` |
 | 미니맵 | `drawMini()` |
 
 ## 5. 연구소
@@ -65,7 +72,7 @@
 ## 7. UI
 - 상단 바, 우울도(물방울)·신뢰도(하트) 게이지 아이콘, 크레딧 아이콘: 지금은 `index.html`의 선 아이콘 SVG
 - 하단 탭 아이콘 4개 (룸·정원·동네·연구소): `index.html` `#tabs`
-- 관리 버튼 아이콘 5개 (말걸기·목욕·산책·티·아이템): `index.html` `#actions`
+- 관리 버튼 아이콘 4개 (목욕·산책·티·아이템): `index.html` `#actions`
 - 대화창, 확인창, 산책 리포트 창
 - 아이템 아이콘: 눈물촉진제, 가습기 확장
 

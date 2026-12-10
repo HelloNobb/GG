@@ -191,19 +191,135 @@ function sleetSVG(count) {
   return s;
 }
 
-// 정원 꽃 (인큐베이터 1칸). stage: empty | baby(progress 0~1) | adult | wilted
 // 꽃 그림 파일. 512px 그림의 줄기 밑동이 아래 가운데 (256, 512)
 const FLOWER_IMG = { sprout: 'assets/flower_sprout.png', wilted: 'assets/flower_wilted.png', pure: 'assets/flower_pure.png', normal: 'assets/flower_normal.png' };
-function flowerImage(slot) { return slot.wilted ? FLOWER_IMG.wilted : !slot.adult ? FLOWER_IMG.sprout : FLOWER_IMG[slot.type]; }
 
-// 인큐베이터 칸. 새싹은 자라는 만큼 커진다
-function slotSVG(slot) {
-  let flower = '';
-  if (slot) {
-    const k = !slot.wilted && !slot.adult ? .5 + .5 * slot.p : 1;   // 새싹 크기
-    flower = `<g transform="translate(50 92) scale(${k})"><image href="${flowerImage(slot)}" x="-40" y="-80" width="80" height="80"/></g>`;
+// 일반꽃 모양 여러 가지 (효과는 같고 그림만 다름). 0번은 받은 그림 파일, 나머지는 임시 SVG. 정화꽃은 구분을 위해 한 가지뿐
+function flowerSVG(head) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" stroke="#222" stroke-width="3">
+    <path d="M256 512 C262 400 248 300 256 170" stroke="#555" stroke-width="7" fill="none"/>
+    <path d="M254 380 C214 352 192 322 180 300 C222 306 250 336 254 380Z" fill="#8c8a88"/>
+    <path d="M258 320 C292 300 314 280 326 262 C292 264 264 286 258 320Z" fill="#8c8a88"/>${head}</svg>`;
+  return 'data:image/svg+xml,' + encodeURIComponent(svg);
+}
+const petals = (n, r, w, fill, a0 = 0) => Array.from({ length: n }, (_, i) =>
+  `<ellipse cx="256" cy="${165 - r}" rx="${w}" ry="${r}" fill="${fill}" transform="rotate(${a0 + i * 360 / n} 256 165)"/>`).join('');
+const NORMAL_LOOKS = [FLOWER_IMG.normal, ...[
+  // 튤립
+  '<path d="M214 140 Q212 212 256 216 Q300 212 298 140 L278 166 L256 130 L234 166Z" fill="#d79aa6"/>',
+  // 데이지
+  petals(16, 34, 8, '#f6f3ea') + '<circle cx="256" cy="165" r="17" fill="#d9b44a"/>',
+  // 코스모스
+  petals(8, 40, 16, '#c7a9da', 22) + '<circle cx="256" cy="165" r="12" fill="#5a4a3a"/>',
+  // 양귀비
+  petals(4, 40, 30, '#c46a5a', 45) + '<circle cx="256" cy="165" r="13" fill="#2a2a2a"/>',
+  // 라벤더
+  Array.from({ length: 9 }, (_, i) => `<ellipse cx="${256 + (i % 2 ? 12 : -12)}" cy="${230 - i * 16}" rx="11" ry="15" fill="#9b8ac9"/>`).join(''),
+  // 미나리아재비
+  petals(5, 26, 18, '#e3c65a') + '<circle cx="256" cy="165" r="10" fill="#b58a2a"/>',
+].map(flowerSVG)];
+const randomLook = () => Math.floor(Math.random() * NORMAL_LOOKS.length);
+function flowerImage(slot) { return slot.wilted ? FLOWER_IMG.wilted : !slot.adult ? FLOWER_IMG.sprout : slot.type === 'pure' ? FLOWER_IMG.pure : NORMAL_LOOKS[slot.look || 0]; }
+
+// 정원에 꽃이 필 수 있는 자리들 (화면에 표시하지 않음). 바닥 전체에 촘촘히, 왼쪽 아래 가습기 자리는 뺀다. 한 번에 피는 건 최대 10송이
+const GARDEN_SPOTS = (() => {
+  const rnd = seeded(31), out = [];
+  for (let n = 0; out.length < 90 && n < 6000; n++) {
+    const x = 14 + rnd() * 332, y = 448 + rnd() * 178;
+    if (x < 100 && y > 515) continue;
+    if (out.some(([a, b]) => Math.hypot(a - x, (b - y) * 1.6) < 20)) continue;
+    out.push([x, y]);
   }
-  return `<svg viewBox="0 0 100 110" width="100%"><ellipse cx="50" cy="60" rx="40" ry="46" fill="#9fc3ff" opacity=".12" stroke="#9fc3ff55"/>${flower}<rect x="30" y="90" width="40" height="16" rx="3" fill="#6b5d52"/></svg>`;
+  return out;
+})();
+
+// 결정적 난수 (그릴 때마다 같은 배치가 나오게)
+function seeded(seed) { return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
+
+// 정원 배경 (360x640): 어두운 지하 정원, 천장의 둥근 채광창에서 내려오는 빛, 자갈 바닥, 멀리 밤 불빛
+function gardenBgSVG() {
+  const rnd = seeded(7);
+  let lights = '', gravel = '', rim = '';
+  // 뒤쪽 멀리 보이는 밤 불빛 (창 너머 동네)
+  for (let i = 0; i < 70; i++) {
+    const x = 40 + rnd() * 280, y = 268 + rnd() * 70, r = .6 + rnd() * 1.4, warm = rnd() < .75;
+    lights += `<circle class="twk" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(2)}" fill="${warm ? '#ffd08a' : '#9fd8ff'}" style="animation-delay:-${(rnd() * 3).toFixed(1)}s;animation-duration:${(2 + rnd() * 3).toFixed(1)}s"/>`;
+  }
+  // 채광창 테두리 이끼
+  for (let i = 0; i < 70; i++) {
+    const a = i / 70 * Math.PI * 2, x = 180 + Math.cos(a) * 128, y = 62 + Math.sin(a) * 30;
+    rim += `<circle cx="${x.toFixed(1)}" cy="${(y + 3).toFixed(1)}" r="${(4 + rnd() * 5).toFixed(1)}" fill="${rnd() < .5 ? '#3f7a3a' : '#2d5c2c'}"/>`;
+  }
+  // 자갈 바닥 점
+  for (let i = 0; i < 260; i++) {
+    const y = 440 + Math.pow(rnd(), .8) * 200, x = rnd() * 360;
+    gravel += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(.4 + (y - 430) / 200 * 1.2).toFixed(2)}" fill="#4a4a66" opacity=".5"/>`;
+  }
+  return `<defs>
+    <radialGradient id="gBg" cx=".5" cy=".35" r=".8"><stop offset="0" stop-color="#18232a"/><stop offset="1" stop-color="#05070a"/></radialGradient>
+    <radialGradient id="sky" cx=".5" cy=".5" r=".6"><stop offset="0" stop-color="#f2fff6"/><stop offset=".6" stop-color="#bfe8cf"/><stop offset="1" stop-color="#6fa58a"/></radialGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dff8e8" stop-opacity=".32"/><stop offset=".7" stop-color="#bfe8cf" stop-opacity=".09"/><stop offset="1" stop-color="#bfe8cf" stop-opacity=".02"/></linearGradient>
+    <radialGradient id="pool" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#cfffd8" stop-opacity=".35"/><stop offset="1" stop-color="#cfffd8" stop-opacity="0"/></radialGradient>
+    <radialGradient id="sconce" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#b9a8ff" stop-opacity=".55"/><stop offset="1" stop-color="#6a5acd" stop-opacity="0"/></radialGradient>
+    <linearGradient id="glassG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#cfefff" stop-opacity=".45"/><stop offset=".18" stop-color="#cfefff" stop-opacity=".08"/><stop offset=".75" stop-color="#cfefff" stop-opacity=".05"/><stop offset="1" stop-color="#cfefff" stop-opacity=".35"/></linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2a2d38"/><stop offset=".4" stop-color="#5a5f70"/><stop offset="1" stop-color="#1c1e26"/></linearGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="1.2"/></filter>
+    <filter id="haze"><feGaussianBlur stdDeviation="6"/></filter>
+  </defs>
+  <rect width="360" height="640" fill="url(#gBg)"/>
+  <path d="M0 0 H360 V250 Q180 210 0 250 Z" fill="#06080b"/>
+  <path d="M28 340 Q30 250 180 246 Q330 250 332 340 Z" fill="#0b1018"/>
+  <rect x="28" y="300" width="304" height="50" fill="#121a28" opacity=".6" filter="url(#haze)"/>
+  <g filter="url(#soft)">${lights}</g>
+  <ellipse cx="26" cy="360" rx="34" ry="52" fill="url(#sconce)"/><ellipse cx="334" cy="360" rx="34" ry="52" fill="url(#sconce)"/>
+  <ellipse cx="180" cy="62" rx="132" ry="33" fill="#0a0f0d"/>
+  <ellipse cx="180" cy="60" rx="124" ry="28" fill="url(#sky)"/>
+  ${rim}
+  <path d="M58 64 Q180 100 302 64 L344 470 Q180 520 16 470 Z" fill="url(#beam)"/>
+  <rect x="0" y="436" width="360" height="204" fill="#101119"/>
+  ${gravel}
+  <ellipse cx="180" cy="476" rx="175" ry="50" fill="url(#pool)"/>`;
+}
+
+// 정원 바닥에 핀 꽃 1송이. view = 꽃 상태(spot = GARDEN_SPOTS 번호), pick = 차 고르기에서 고를 수 있음. 아래(가까이)일수록 크다
+// 살아 있는 꽃은 밑동을 축으로 갈대처럼 살랑인다 (SMIL은 문서 시간 기준이라 다시 그려도 흔들림이 끊기지 않는다)
+function gardenFlowerSVG(i, view, pick) {
+  const [x, y] = GARDEN_SPOTS[view.spot], k = (.8 + (y - 440) / 130 * .55) / 2;
+  const g = !view.wilted && !view.adult ? .45 + .55 * view.p : 1;
+  const sway = view.wilted ? '' : `<animateTransform attributeName="transform" type="rotate" values="-2;2;-2" dur="${(2.8 + view.spot % 7 * .3).toFixed(1)}s" begin="-${(view.spot * .37 % 3).toFixed(2)}s" repeatCount="indefinite"/>`;
+  const glow = pick ? `<ellipse rx="26" ry="8" fill="none" stroke="#e9d18a" stroke-width="4"><animate attributeName="opacity" values=".3;1;.3" dur="1.4s" repeatCount="indefinite"/></ellipse>` : '';
+  return `<g class="slot" data-i="${i}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${k.toFixed(3)})" style="cursor:pointer">
+    <rect x="-26" y="-96" width="52" height="104" fill="transparent"/>
+    <ellipse cy="2" rx="14" ry="3.5" fill="#000" opacity=".35"/>
+    ${glow}<g>${sway}<g transform="scale(${g})"><image href="${flowerImage(view)}" x="-48" y="-96" width="96" height="96"/></g></g></g>`;
+}
+
+// 정원 왼쪽 아래 눈물 가습기: 벽(왼쪽 끝)에서 관이 들어오고, 위 노즐에서 김이 정원 쪽으로 뿜어진다
+function humidifierSVG() {
+  let mist = '';
+  for (let i = 0; i < 7; i++) mist += `<circle class="mist" cx="52" cy="548" r="${7 + i % 3 * 3}" fill="#e6f4ff" style="animation-delay:-${(i * .48).toFixed(2)}s"/>`;
+  return `<g id="humDev" style="cursor:help">
+    <path d="M-4 606 H10 Q18 606 18 598" stroke="#3b4154" stroke-width="9" fill="none"/><path d="M-4 606 H10 Q18 606 18 598" class="flow" stroke="#9fc3ff" stroke-width="2.5" fill="none"/>
+    <ellipse cx="50" cy="630" rx="40" ry="7" fill="#000" opacity=".5"/>
+    <rect x="18" y="566" width="64" height="62" rx="14" fill="url(#metal)" stroke="#6b7186" stroke-width="1"/>
+    <rect x="28" y="578" width="16" height="40" rx="5" fill="#070912" stroke="#8fa6cf" stroke-width=".8"/>
+    <rect id="humLevel" x="29" y="617" width="14" height="0" rx="4" fill="#6f9be0"/>
+    <circle cx="66" cy="584" r="2.4" fill="#9fffc8"><animate attributeName="opacity" values="1;.3;1" dur="2s" repeatCount="indefinite"/></circle>
+    <rect x="42" y="552" width="20" height="16" rx="4" fill="#3b4154"/><ellipse cx="52" cy="552" rx="11" ry="3.5" fill="#1a1d27"/>
+    <g id="mist" filter="url(#haze)">${mist}</g></g>`;
+}
+
+// 룸 오른쪽 아래 눈물 제습기: 글루미가 앉은 카펫에서 관이 이어져 흘린 눈물을 모은다
+function roomDeviceSVG() {
+  return `<g id="roomDev">
+    <path id="roomHose" d="M286 556 Q298 560 300 578 Q302 594 308 598" stroke="#2c3040" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <path d="M286 556 Q298 560 300 578 Q302 594 308 598" class="flow" id="roomFlow" stroke="#9fc3ff" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <ellipse cx="326" cy="628" rx="30" ry="6" fill="#000" opacity=".45"/>
+    <rect x="304" y="572" width="44" height="56" rx="10" fill="#4d5266" stroke="#767c93" stroke-width="1"/>
+    <rect x="311" y="580" width="12" height="40" rx="4" fill="#070912" stroke="#8fa6cf" stroke-width=".8"/>
+    <rect id="roomLevel" x="312" y="619" width="10" height="0" rx="3" fill="#6f9be0"/>
+    <circle cx="337" cy="584" r="2.2" fill="#9fffc8"><animate attributeName="opacity" values="1;.3;1" dur="2s" repeatCount="indefinite"/></circle>
+    <path d="M329 596 h12 M329 602 h12 M329 608 h12" stroke="#2c3040" stroke-width="1.6"/></g>`;
 }
 
 // 연구원 (흰 가운). (x,y) 발 위치
@@ -242,8 +358,12 @@ function endingSVG(type) {
   return `<svg viewBox="0 0 300 160">${base}<rect y="120" width="300" height="40" fill="#dfe6f2"/><g transform="translate(200 128) scale(.5)">${gloomySVG('window','smile','front',false)}</g><line x1="212" y1="80" x2="226" y2="62" stroke="${SWEATER}" stroke-width="4"/></svg>`;
 }
 
-// 차 우리는 연출
-function teaSVG() {
-  return `<svg viewBox="0 0 200 120" width="200"><path d="M60 60 h70 v30 q0 20 -35 20 q-35 0 -35 -20z" fill="#f4f1ea" stroke="#999"/><path d="M130 66 q20 0 18 14 q-2 10 -18 8" fill="none" stroke="#999" stroke-width="4"/>
-  <g class="bubbles"><path d="M80 50 q-6 -12 0 -24" stroke="#bbb" fill="none" stroke-width="3"/><path d="M100 50 q-6 -12 0 -24" stroke="#bbb" fill="none" stroke-width="3"/></g></svg>`;
+// 차를 마시는 찻잔: 무릎 위 손에서 들어 올려 입가에서 기울였다가 내려놓는다 (.teacup 애니메이션). 정화꽃 차는 푸른빛, 일반꽃 차는 호박색
+function teaCupSVG(type) {
+  const tea = type === 'pure' ? '#9fc8e8' : '#d9a35c';
+  return `<g transform="translate(196 470)"><g class="teacup">
+    <g class="steam" opacity=".7"><path d="M-3 -16 q-4 -6 0 -12 q4 -6 0 -12" stroke="#e8eef8" stroke-width="1.4" fill="none"/><path d="M4 -16 q-4 -6 0 -12 q4 -6 0 -12" stroke="#e8eef8" stroke-width="1.2" fill="none"/></g>
+    <path d="M-9 -12 h18 v8 q0 8 -9 8 q-9 0 -9 -8z" fill="#f4f1ea" stroke="${LINE}" stroke-width="1"/>
+    <path d="M9 -9 q6 0 5 5 q-1 4 -6 3" fill="none" stroke="${LINE}" stroke-width="1.2"/>
+    <ellipse cx="0" cy="-12" rx="9" ry="2.4" fill="${tea}" stroke="${LINE}" stroke-width=".8"/></g></g>`;
 }

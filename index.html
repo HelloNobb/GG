@@ -14,13 +14,18 @@ html,body{height:100%;background:radial-gradient(ellipse at 50% 30%,#171a30,#070
 svg{display:block}
 .ic{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 /* 프레임 패널: 바깥 얇은 선 + 안쪽 어두운 띠 */
-.panel,#townHud,#plantInfo,#roomStatus,#hum,.banner,#slotTip,#toast{background:var(--panel);border:1px solid var(--frame);border-radius:3px;box-shadow:inset 0 0 0 2px rgba(0,0,0,.35),0 4px 14px rgba(0,0,0,.35)}
+.panel,#townHud,#plantInfo,#roomStatus,.banner,#slotTip,#glTip,#townTip,#toast{background:var(--panel);border:1px solid var(--frame);border-radius:3px;box-shadow:inset 0 0 0 2px rgba(0,0,0,.35),0 4px 14px rgba(0,0,0,.35)}
 
 /* 상단 HUD */
-#top{padding:8px 10px 9px;background:linear-gradient(#141629,#0c0d18);border-bottom:1px solid var(--frame);font-size:12px;position:relative;z-index:2}
+#top{padding:8px 10px 15px;background:linear-gradient(#141629,#0c0d18);border-bottom:1px solid var(--frame);font-size:12px;position:relative;z-index:2}
 #top::after{content:'';position:absolute;left:0;right:0;bottom:-4px;height:3px;background:linear-gradient(rgba(0,0,0,.45),transparent)}
 #top .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
 #top .row+.row{margin-top:7px}
+#glRow{align-items:stretch!important;gap:10px!important}
+#portrait{width:46px;height:46px;flex:none;border:1px solid var(--frame);border-radius:3px;overflow:hidden;background:radial-gradient(circle at 50% 40%,#3a3f63,#14162a);box-shadow:inset 0 0 0 2px rgba(0,0,0,.35);cursor:help}
+#portrait svg{width:100%;height:100%}
+#portrait:hover{border-color:var(--frameHi)}
+#gauges{flex:1;display:flex;flex-direction:column;justify-content:center;gap:12px;min-width:0}
 #dateLine{color:var(--dim);letter-spacing:.04em;font-variant-numeric:tabular-nums}
 .meta{display:flex;align-items:center;gap:8px}
 #rank{color:var(--dim);font-size:11px;letter-spacing:.08em;padding:1px 7px;border:1px solid var(--frame);border-radius:2px}
@@ -30,11 +35,14 @@ svg{display:block}
 .gauge{flex:1;display:flex;align-items:center;gap:6px;min-width:0}
 .gauge .ic{width:15px;height:15px;flex:none}
 .gauge .gl{font-size:11px;color:var(--dim);letter-spacing:.06em;flex:none}
+.bw{flex:1;position:relative;min-width:0}
 .bar{flex:1;height:7px;background:#05060c;border:1px solid var(--frame);border-radius:1px;overflow:hidden;position:relative}
 .bar i{position:absolute;left:0;top:0;bottom:0;width:0;transition:width .6s ease}
 .bar::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 9%,rgba(0,0,0,.55) 9% 10%)}
 .dep{color:var(--dep)}.dep .bar i{background:linear-gradient(#cfe1ff,#6f97d8);box-shadow:0 0 6px var(--dep)}
 .trust{color:var(--trust)}.trust .bar i{background:linear-gradient(#ffdbe7,#c57a96);box-shadow:0 0 6px var(--trust)}
+#depMarks span{position:absolute;top:-2px;width:1px;height:11px;background:var(--dep);opacity:.8;cursor:help}
+#depMarks span::after{content:'?';position:absolute;top:11px;left:50%;transform:translateX(-50%);font-size:9px;font-weight:700;line-height:1;color:var(--dep)}
 .gauge b{font-size:12px;min-width:38px;text-align:right;font-variant-numeric:tabular-nums}
 
 /* 화면 전환: 이전 화면이 어둡게 사라지고(.25초) 새 화면이 떠오른다(.35초) */
@@ -66,6 +74,10 @@ button.danger{background:linear-gradient(#86334f,#561f33);border-color:#c66d88}
 /* 룸 */
 #roomSvg{width:100%;height:100%;background:#262a45}
 #room::after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 55%,transparent 50%,rgba(4,5,12,.6))}
+#room.closeup::after{background:radial-gradient(ellipse at 50% 48%,transparent 28%,rgba(2,3,8,.85) 80%)}
+.teacup{animation:sip 3.2s ease-in-out forwards;opacity:0;transform-box:fill-box;transform-origin:center}
+@keyframes sip{0%{transform:translate(0,10px);opacity:0}12%{transform:translate(0,0);opacity:1}38%{transform:translate(5px,-70px) rotate(-18deg)}70%{transform:translate(5px,-70px) rotate(-18deg)}90%{transform:translate(0,0);opacity:1}100%{transform:translate(0,0);opacity:0}}
+.steam{animation:steam 1.4s ease-in-out infinite alternate}@keyframes steam{to{transform:translateY(-4px);opacity:.25}}
 /* 진눈깨비: 좌우로 흔들리며 천천히 내린다. --dx는 조각마다 다른 흔들림 폭 */
 .sleet{animation:sleet linear infinite}
 @keyframes sleet{0%{transform:translate(0,0)}25%{transform:translate(calc(var(--dx) * .6),90px)}50%{transform:translate(calc(var(--dx) * -.4),180px)}75%{transform:translate(var(--dx),270px)}100%{transform:translate(calc(var(--dx) * .3),370px)}}
@@ -83,20 +95,22 @@ button.danger{background:linear-gradient(#86334f,#561f33);border-color:#c66d88}
 #roomReturn{z-index:3}
 
 /* 정원 */
-#garden{padding:12px;overflow:auto;background:radial-gradient(ellipse at 50% 0%,#20253f,#12131f 75%)}
+#garden{background:#05070a}
+#gardenSvg{width:100%;height:100%;touch-action:none}
+#garden #teaBanner{position:absolute;left:8px;right:8px;top:8px;z-index:4}
+#inv{position:absolute;left:8px;top:8px;z-index:3;color:#b9b6d4;font-size:11px;text-shadow:0 1px 2px #000}
+#garden #slotMsg{position:absolute;left:0;right:0;bottom:10px;z-index:3;text-shadow:0 1px 2px #000;color:#dcdaf0}
+.twk{animation:twk 3s ease-in-out infinite alternate}@keyframes twk{to{opacity:.2}}
+.mist{animation:mist 3.4s ease-out infinite;transform-box:fill-box;transform-origin:center;opacity:0}
+@keyframes mist{0%{transform:translate(0,0) scale(.4);opacity:0}15%{opacity:.8}100%{transform:translate(70px,-130px) scale(2.8);opacity:0}}
+.flow{stroke-dasharray:2 7;animation:flow .9s linear infinite}@keyframes flow{to{stroke-dashoffset:-9}}
 .banner{background:rgba(40,46,92,.9);border-color:#8f98e6;padding:8px;margin-bottom:10px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-#slots{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.slot{background:linear-gradient(rgba(30,34,62,.8),rgba(16,18,34,.85));border:1px solid var(--frame);border-radius:3px;box-shadow:inset 0 0 0 2px rgba(0,0,0,.3);padding:4px;text-align:center;font-size:11px;color:#b9b6d4;cursor:pointer;transition:border-color .15s,transform .1s}
-.slot:hover{border-color:var(--frameHi)}
-.slot:active{transform:scale(.97)}
-.slot.pick{border-color:var(--gold);box-shadow:inset 0 0 0 2px rgba(0,0,0,.3),0 0 10px rgba(233,209,138,.45)}
 #slotMsg{min-height:16px;margin-top:6px;font-size:11px;color:var(--dim);text-align:center}
-#slotTip{position:absolute;display:none;width:220px;padding:8px 10px;font-size:12px;line-height:1.55;pointer-events:none;z-index:5}
-#hum{margin-top:10px;padding:10px;display:flex;gap:12px;align-items:center}
-#humTank{width:56px;height:90px;border:1px solid #8fa6cf;border-radius:8px 8px 12px 12px;position:relative;overflow:hidden;background:#0b0d1a;flex:none;box-shadow:inset 0 0 0 2px rgba(0,0,0,.4),inset 6px 0 10px rgba(255,255,255,.06)}
-#humWater{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(#8fbfff,#3e66ad);box-shadow:0 -2px 8px rgba(159,195,255,.5)}
-#humText{font-size:12px;line-height:1.65}
-#inv{margin-top:10px;font-size:12px;color:#b9b6d4}
+#slotTip,#glTip,#townTip{position:absolute;display:none;width:220px;padding:8px 10px;font-size:12px;line-height:1.55;pointer-events:none;z-index:5}
+#glTip td{padding:1px 0;vertical-align:top}#glTip td:first-child{color:var(--dim);width:74px}
+#glLayer,#bedHit{cursor:pointer}
+#app>#glTip{z-index:40}
+#townTip{width:250px;max-height:70%;overflow:hidden}#townTip table{width:100%;margin-top:4px;font-size:11px;border-collapse:collapse}#townTip td{padding:1px 3px 1px 0;vertical-align:top}#townTip td:first-child{color:var(--dim)}.tipHint{margin-top:5px;font-size:10px;color:var(--dep)}
 
 /* 동네 */
 #townCanvas{width:100%;height:100%;touch-action:none;display:block;background:#1b1e30}
@@ -159,9 +173,12 @@ button.danger{background:linear-gradient(#86334f,#561f33);border-color:#c66d88}
 <div id="app">
   <div id="top">
     <div class="row"><span id="dateLine">-</span><span class="meta"><span id="rank"></span><button id="btnSettings" title="설정"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button><span class="coin"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l7 9-7 9-7-9z"/></svg><b id="credit">0</b></span></span></div>
-    <div class="row">
-      <div class="gauge dep"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3c3 4 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 3-7 6-11z"/></svg><span class="gl">우울도</span><div class="bar"><i id="depBar"></i></div><b id="depVal">-</b></div>
+    <div class="row" id="glRow">
+      <div id="portrait"><svg viewBox="172 22 166 166"><image href="assets/gloomy_sit.png" width="512" height="512"/><circle cx="233.5" cy="118.3" r="3.4" fill="#15151f"/><circle cx="278.5" cy="111.3" r="3.4" fill="#15151f"/></svg></div>
+      <div id="gauges">
+      <div class="gauge dep"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3c3 4 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 3-7 6-11z"/></svg><span class="gl">우울도</span><div class="bw"><div class="bar"><i id="depBar"></i></div><div id="depMarks"></div></div><b id="depVal">-</b></div>
       <div class="gauge trust"><svg class="ic" viewBox="0 0 24 24"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/></svg><span class="gl">신뢰도</span><div class="bar"><i id="trustBar"></i></div><b id="trustVal">-</b></div>
+      </div>
     </div>
   </div>
   <div id="screens">
@@ -172,17 +189,17 @@ button.danger{background:linear-gradient(#86334f,#561f33);border-color:#c66d88}
       <button id="roomReturn" class="primary" style="display:none;position:absolute;right:8px;bottom:8px">산책 즉시 복귀</button>
     </section>
     <section class="screen" id="garden">
+      <svg id="gardenSvg" viewBox="0 0 360 640" preserveAspectRatio="xMidYMax meet"></svg>
       <div id="teaBanner" class="banner" style="display:none"></div>
-      <div id="slots"></div>
+      <div id="inv"></div>
       <div id="slotMsg"></div>
       <div id="slotTip"></div>
-      <div id="hum"><div id="humTank"><div id="humWater"></div></div><div id="humText"></div></div>
-      <div id="inv"></div>
     </section>
     <section class="screen" id="town">
       <canvas id="townCanvas"></canvas>
       <div id="townHud"></div>
       <canvas id="miniMap" width="112" height="60"></canvas>
+      <div id="townTip"></div>
       <div id="townBar"><button id="storageBtn">보관함</button><button id="returnBtn" class="primary" style="display:none">즉시 복귀</button><div id="plantInfo"></div></div>
     </section>
     <section class="screen" id="lab">
@@ -191,8 +208,8 @@ button.danger{background:linear-gradient(#86334f,#561f33);border-color:#c66d88}
     <div id="modal"><div id="modalBox"></div></div>
     <div id="toast"></div>
   </div>
+  <div id="glTip"></div>
   <div id="actions">
-    <button id="btnTalk"><svg class="ic" viewBox="0 0 24 24"><path d="M4 5h16v10H10l-4 4v-4H4z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg>말걸기<span class="sub"></span></button>
     <button id="btnBath"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3c3 4 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 3-7 6-11z"/><path d="M9 14a3 3 0 0 0 3 3"/></svg>목욕<span class="sub"></span></button>
     <button id="btnWalk"><svg class="ic" viewBox="0 0 24 24"><ellipse cx="8.5" cy="8" rx="2.5" ry="4"/><ellipse cx="15.5" cy="15" rx="2.5" ry="4"/></svg>산책<span class="sub"></span></button>
     <button id="btnTea"><svg class="ic" viewBox="0 0 24 24"><path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 11h2a2 2 0 0 1 0 4h-2"/><path d="M9 3c-1 1.5 1 2.5 0 4M12.5 3c-1 1.5 1 2.5 0 4"/></svg>티<span class="sub"></span></button>

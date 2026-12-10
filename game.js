@@ -45,7 +45,7 @@ function newState() {
     totalTears: 0, records: [],
     inv: { pure: 0, normal: 0, promoter: 0 },
     hum: { drops: 3000, level: 0, emptyFor: 0 },
-    garden: [null, null, null, null, null, null],
+    garden: Array(10).fill(null), gardenWait: Array(10).fill(0),
     town: { purity: null, flowers: [], acc: 0 },
     g: null, gloomyNo: 0, ending: null, pendingReport: null,
   };
@@ -65,9 +65,9 @@ function newGloomy() {
     talk: 3, walkCharge: 1, napUntil: 0, napAcc: 0, sick: false, sickUntil: 0,
     sulk: false, sulkTalks: 0, mem7: false, promoUntil: 0, promoToday: 0, bathToday: false,
     tearAcc: 0, talkLog: [], teaCount: 0, lastTea: null, teaTalked: true, report: null, reportTalked: true,
-    seenDeep: [], deep90: false, reached49: false, reached9: false, reached3: false, choice: null,
+    seenDeep: [], deep90: false, reached49: false, reached9: false, reached1: false, choice: null,
     visits: { bench: 0, cafe: 0, library: 0 }, lastBook: null,
-    prefs: randPrefs(), walk: null,
+    prefs: randPrefs(), known: { tastes: [], genre: false }, walk: null,
   };
 }
 
@@ -81,6 +81,7 @@ const dayKey = t => { const d = new Date(t); return new Date(d.getFullYear(), d.
 const hourOf = t => { const d = new Date(t); return d.getHours() + d.getMinutes() / 60; };
 const pad = n => String(n).padStart(2, '0');
 const dayNum = () => Math.round((dayKey(S.t) - dayKey(S.startT)) / 864e5) + 1;
+const fmtMS = sec => { sec = Math.max(0, Math.ceil(sec)); return `${pad(Math.floor(sec / 60))}:${pad(sec % 60)}`; };
 function fmtDur(sec) { sec = Math.max(0, Math.floor(sec)); return `${pad(Math.floor(sec / H))}:${pad(Math.floor(sec % H / 60))}:${pad(sec % 60)}`; }
 
 // 게임 시간을 sec초 진행한다 (오프라인 경과도 이걸로 몰아서 계산)
@@ -142,7 +143,7 @@ function setDep(v) {
   if (old < 90 && g.dep >= 90) g.deep90 = true;
   if (g.dep <= 49) g.reached49 = true;
   if (g.dep <= 9) g.reached9 = true;
-  if (g.dep <= 3) g.reached3 = true;
+  if (g.dep <= 1) g.reached1 = true;
 }
 function addTrust(v) { S.g.trust = clamp(S.g.trust + v, 0, 100); }
 
@@ -201,6 +202,14 @@ function addTears(n) {
 // ───────── 정원 ─────────
 
 const growTime = () => 2 * H * (1 - .1 * S.hum.level);
+const REGROW = 10;   // 꽃이 없어진 뒤 그 몫의 새싹이 다시 나기까지(초)
+// 비어 있는 숨은 자리 하나 (지금 핀 꽃들과 안 겹치게)
+function freeSpot() {
+  const used = new Set(S.garden.filter(Boolean).map(s => s.spot));
+  return pick(GARDEN_SPOTS.map((_, k) => k).filter(k => !used.has(k)));
+}
+// 정원 꽃을 없앤다 (수확·폐기·차). REGROW초 뒤 다른 자리에 새싹이 난다
+function clearSlot(i) { S.garden[i] = null; S.gardenWait[i] = REGROW; }
 
 // 가습기 소모, 꽃 성장, 시듦, 자동 심기
 function gardenStep(dt) {
@@ -212,9 +221,10 @@ function gardenStep(dt) {
     if (hum.emptyFor >= 6 * H) slots.forEach(s => { if (s) s.wilted = true; });
   } else hum.emptyFor = 0;
   const gt = growTime();
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < slots.length; i++) {
     let s = slots[i];
-    if (!s && hum.drops > 0) s = slots[i] = { type: Math.random() < .6 ? 'pure' : 'normal', grown: 0, wilted: false };
+    if (!s) S.gardenWait[i] -= dt;
+    if (!s && S.gardenWait[i] <= 0 && hum.drops > 0) { const type = Math.random() < .2 ? 'pure' : 'normal'; s = slots[i] = { spot: freeSpot(), type, look: type === 'normal' ? randomLook() : 0, grown: 0, wilted: false }; }
     if (s && !s.wilted && hum.drops > 0) s.grown = Math.min(gt, s.grown + dt);
   }
 }
@@ -231,14 +241,15 @@ function flowerState(f) {
   return 'dry';
 }
 
+const PURIFY_R = 1;   // 정화꽃 정화 반경(칸)
 // 칸별 정화도 갱신, 동네 정화율 보상·승급 판정
 function townStep(sec) {
   const h = sec / H, N = MAP.n, cov = new Uint8Array(N * N), pur = S.town.purity;
   for (const f of S.town.flowers) {
     if (f.type !== 'pure' || flowerState(f) !== 'healthy') continue;
     let covered = 0;
-    for (let y = f.y - 3; y <= f.y + 3; y++) for (let x = f.x - 3; x <= f.x + 3; x++) {
-      if (x < 0 || y < 0 || x >= N || y >= N || (x - f.x) ** 2 + (y - f.y) ** 2 > 9) continue;
+    for (let y = Math.floor(f.y - PURIFY_R); y <= f.y + PURIFY_R; y++) for (let x = Math.floor(f.x - PURIFY_R); x <= f.x + PURIFY_R; x++) {
+      if (x < 0 || y < 0 || x >= N || y >= N || (x + .5 - f.x) ** 2 + (y + .5 - f.y) ** 2 > PURIFY_R ** 2) continue;
       if (MAP.type[y * N + x] === 3) continue;
       cov[y * N + x]++; covered++;
     }
@@ -262,7 +273,6 @@ function townPurity() {
 
 const WALK_SPEED = 142 / (26 * MIN) * 50;   // 칸/초. 기본 경로 142칸을 약 31초에 돈다
 const STAY = 30;                            // 장소에 머무는 시간(초)
-const WALK_MAX = 3 * MIN;                   // 아무리 길어도 이 시간이 지나면 집에 와 있다
 
 // 산책 계획을 만든다: 경로를 따라 이동 단계와 장소 체류 단계를 나열
 function buildWalk() {
@@ -285,9 +295,54 @@ function stepLen(s) {
   return s.dist;
 }
 const stepRate = s => s.k === 'move' ? WALK_SPEED : 1;
+// 경로의 한 지점에서 장소에 들렀다가 그 지점으로 돌아오는 단계들. det = 들르기용 단계 (경로 본선이 아님)
 function pushDetour(steps, from, place) {
   const c = MAP.places[place].center;
   pushMove(steps, from, c); steps.push({ k: 'stay', place, at: [...c], dur: STAY }); pushMove(steps, c, from);
+  steps.slice(-3).forEach(s => { s.det = true; });
+}
+// 지시한 장소를 남은 경로 본선에서 그 장소와 가장 가까운 지점에 끼워 넣는다.
+// 지나가다 들르고 그 자리로 돌아와 한 바퀴를 이어 가므로 되돌아가는 배회가 없다
+function insertVisit(place) {
+  const w = S.g.walk, c = MAP.places[place].center;
+  let best = null;
+  for (let j = w.i; j < w.steps.length; j++) {
+    const s = w.steps[j];
+    if (s.k !== 'move' || s.det) continue;
+    const a = j === w.i ? walkPos() : s.a, dx = s.b[0] - a[0], dy = s.b[1] - a[1], len2 = dx * dx + dy * dy;
+    const u = len2 ? clamp(((c[0] - a[0]) * dx + (c[1] - a[1]) * dy) / len2, 0, 1) : 0;
+    const p = [a[0] + dx * u, a[1] + dy * u], d = Math.hypot(c[0] - p[0], c[1] - p[1]);
+    if (!best || d < best.d) best = { d, j, p };
+  }
+  if (!best) return false;
+  // 그 이동 단계를 p에서 자른다: a→p, (들르기), p→b. 지금 걷는 단계여도 p는 현재 위치보다 앞이라 진행도는 그대로 맞는다
+  const s = w.steps[best.j], tail = { k: 'move', a: [...best.p], b: s.b };
+  s.b = [...best.p]; s.dist = null; tail.dist = stepLen(tail); stepLen(s);
+  const extra = [];
+  pushDetour(extra, best.p, place);
+  extra[1].ordered = true;   // 관리인이 지시한 곳 (동네에 등불 표시)
+  w.steps.splice(best.j + 1, 0, ...extra, tail);
+  return true;
+}
+// 아직 도착 전인 지시를 취소한다. 들르러 가는 중이었다면 그 자리에서 경로로 되돌아간다. 취소했으면 true
+function cancelVisit(place) {
+  const w = S.g.walk;
+  const k = w.steps.findIndex((s, j) => j > w.i && s.k === 'stay' && s.ordered && s.place === place);
+  if (k < 0) return false;
+  if (k - 1 > w.i) { w.steps.splice(k - 1, 3); return true; }
+  // 지금 그곳으로 걸어가는 중: 현재 위치에서 멈추고, 돌아가는 이동을 현재 위치에서 시작하게 고친다
+  const pos = walkPos(), cur = w.steps[w.i], back = w.steps[k + 1];
+  cur.b = [...pos]; cur.dist = w.t;
+  back.a = [...pos]; back.dist = null; stepLen(back);
+  w.steps.splice(k, 1);
+  return true;
+}
+// 산책이 끝날 때까지 남은 시간(초). 지시해 둔 장소까지 포함
+function walkRemain() {
+  const w = S.g.walk;
+  let sec = 0;
+  for (let j = w.i; j < w.steps.length; j++) sec += (stepLen(w.steps[j]) - (j === w.i ? w.t : 0)) / stepRate(w.steps[j]);
+  return sec;
 }
 
 // 산책 중 현재 위치 (격자 좌표)
@@ -313,8 +368,6 @@ function splitWalkHere() {
 function walkStep(dt) {
   const g = S.g, w = g.walk;
   w.monoAcc += dt;
-  w.elapsed = (w.elapsed || 0) + dt;
-  if (w.elapsed >= WALK_MAX) return endWalk();
   if (w.monoAcc > 20) { w.monoAcc = 0; if (Math.random() < .5) w.bubble = { text: pick(['눈 밟는 소리…', '춥다.', '저 집 불 켜져 있네.', '…', '발이 시려.', '하늘이 회색이야.']), until: Date.now() + 3500 }; }
   while (dt > 0 && w.i < w.steps.length) {
     const s = w.steps[w.i];
@@ -328,8 +381,10 @@ function walkStep(dt) {
 // 장소에 도착했을 때 하는 일
 function doPlace(place) {
   const g = S.g, rep = g.walk.report;
-  g.visits[place]++;
+  if (place in g.visits) g.visits[place]++;
+  g.walk.cur = { food: [], book: null };   // 이번에 들른 곳에서 한 일 (동네의 글루미 상태 상자에 쓰임)
   rep.places.push(PLACE_NAME[place]);
+  if (place.startsWith('house')) g.walk.bubble = { text: pick(['똑똑… 아무도 없나 봐.', '창문 안이 깜깜해.', '문 앞에 눈만 쌓여 있어.']), until: Date.now() + 3500 };
   if (place === 'bench') g.stress = clamp(g.stress - 10, 0, 100);
   if (place === 'cafe') {
     const liked = MENU.filter(m => g.prefs.tastes.includes(m.taste));
@@ -337,13 +392,15 @@ function doPlace(place) {
     for (let i = 0; i < n; i++) {
       const m = pick(liked);
       if (S.credits < m.price) break;
-      S.credits -= m.price; rep.spent += m.price; rep.food.push(m);
+      S.credits -= m.price; rep.spent += m.price; rep.food.push(m); g.walk.cur.food.push(m);
+      if (!g.known.tastes.includes(m.taste)) g.known.tastes.push(m.taste);
       g.stress = clamp(g.stress - 5, 0, 100);
     }
   }
   if (place === 'library') {
     const genre = Math.random() < .6 ? g.prefs.genre : pick(GENRES);
-    rep.book = { genre, title: pick(BOOKS[genre]) };
+    rep.book = g.walk.cur.book = { genre, title: pick(BOOKS[genre]) };
+    if (genre === g.prefs.genre) g.known.genre = true;
     g.lastBook = rep.book;
   }
 }
@@ -380,16 +437,12 @@ function instructWalk(place) {
     pushMove(w.steps, pos, MAP.homeDoor);
     return toast('글루미가 집으로 돌아간다');
   }
-  if (walkStaying() === place) return toast('이미 거기 있다');
+  if (cancelVisit(place)) return toast(`${PLACE_NAME[place]} 들르기를 취소했다`);
   const base = { '순종적': .99, '중립': .7, '반항적': .5 }[g.prefs.reaction];
   const p = Math.min(1, base + .1 * (w.refusals[place] || 0));
   if (Math.random() < p) {
-    const pos = splitWalkHere();
-    const extra = [];
-    pushDetour(extra, pos, place);
-    w.steps.splice(w.i + 1, 0, ...extra);
-    if (stepLen(w.steps[w.i]) === 0) { w.i++; w.t = 0; }
-    toast(`글루미가 ${PLACE_NAME[place]}(으)로 향한다`);
+    if (!insertVisit(place)) return toast('이제 집으로 돌아가는 중이라 들를 수 없다');
+    toast(`${PLACE_NAME[place]}에 들르기로 했다`);
   } else {
     w.refusals[place] = (w.refusals[place] || 0) + 1;
     toast('글루미가 고개를 젓는다');
@@ -403,6 +456,19 @@ function blockedCommon() {
   if (isBathing()) return '씻는 중…';
   if (isAsleep()) return 'sleep';
   return null;
+}
+
+// 침대를 누르면 재우고, 자는 중에 다시 누르면 깨운다. 최대 8시간 뒤 스스로 깬다
+function toggleSleep() {
+  const g = S.g;
+  if (isWalking()) return toast('글루미는 산책 중이다');
+  if (isBathing()) return toast('씻는 중…');
+  if (g.sick) return toast('아파서 이미 누워 있다');
+  if (isNight()) return toast('밤잠 중이다 (8시에 일어난다)');
+  if (isAsleep()) { g.napUntil = 0; return toast('글루미를 깨웠다'); }
+  UI.bubbleOn = false; $('#bubble').style.display = 'none';
+  g.napUntil = S.t + 8 * H * 1000;
+  toast('글루미를 재웠다 · 침대를 다시 누르면 깨운다');
 }
 
 function doTalk() {
@@ -590,13 +656,24 @@ function startTea() {
 }
 
 // 고른 꽃으로 차를 우려 마시게 한다
+// 차 연출: 룸으로 돌아와 글루미를 클로즈업 → 찻잔을 들어 마시는 모습(3초) → 딥토크 또는 한마디 → 원래 화면으로
+const TEA_ZOOM = 700, TEA_SIP = 3200;
 function brewTea(type, slotIndex) {
-  if (slotIndex != null) S.garden[slotIndex] = null; else S.inv[type]--;
+  if (slotIndex != null) clearSlot(slotIndex); else S.inv[type]--;
   UI.teaMode = false;
-  openModal(`<div style="text-align:center">${teaSVG()}<p>차를 우리는 중…</p></div>`);
-  setTimeout(() => { closeModal(); showTab('room'); drinkTea(type); }, 1500);
+  showTab('room');
+  const deep = drinkTea(type);   // 효과는 바로 적용한다 (연출 중에 새로고침해도 꽃만 사라지는 일이 없게)
+  startCloseup();
+  setTimeout(() => { if (UI.closeup) $('#teaLayer').innerHTML = teaCupSVG(type); }, TEA_ZOOM);
+  setTimeout(() => {
+    if (!UI.closeup) return;   // 연출 중에 다른 탭으로 갔으면 여기서 끝 (딥토크는 다음 차로 미뤄진다)
+    $('#teaLayer').innerHTML = '';
+    if (deep) runDeep(deep, endCloseup);
+    else { say(pick(type === 'pure' ? TALK.drinkPure : TALK.drinkNormal)); UI.closeup.waitBubble = true; }
+  }, TEA_ZOOM + TEA_SIP);
 }
 
+// 차 효과를 적용하고, 이번에 진행할 딥토크 번호를 돌려준다 (없으면 null)
 function drinkTea(type) {
   const g = S.g;
   const deep = nextDeep();
@@ -604,8 +681,37 @@ function drinkTea(type) {
   setDep(g.dep + (type === 'pure' ? 3 : -3) * mult);
   addTrust(type === 'pure' ? 1 : 2);
   g.teaCount++; g.lastTea = type; g.teaTalked = false;
-  if (deep) runDeep(deep);
-  else say(pick(type === 'pure' ? TALK.drinkPure : TALK.drinkNormal));
+  return deep;
+}
+
+// 클로즈업: 룸 화면(viewBox)을 글루미 쪽으로 당기고 가장자리를 어둡게, 관리 버튼은 숨긴다
+const VIEW_FULL = [0, 0, 360, 640], VIEW_CLOSE = [110, 292, 180, 320];
+function startCloseup() {
+  UI.closeup = {};
+  UI.bubbleOn = false; $('#bubble').style.display = 'none';
+  $('#room').classList.add('closeup');
+  $('#actions').style.display = 'none';
+  tweenView(VIEW_CLOSE, TEA_ZOOM);
+}
+function endCloseup() {
+  if (!UI.closeup) return;
+  UI.closeup = null;
+  $('#room').classList.remove('closeup');
+  $('#teaLayer').innerHTML = '';
+  if (UI.tab === 'room') $('#actions').style.display = 'flex';
+  tweenView(VIEW_FULL, 600);
+}
+// 룸 viewBox를 ms 동안 부드럽게 옮긴다
+function tweenView(to, ms) {
+  const svg = $('#roomSvg'), vb = svg.viewBox.baseVal, from = [vb.x, vb.y, vb.width, vb.height], t0 = performance.now();
+  cancelAnimationFrame(UI.viewAnim);
+  const step = now => {
+    const p = Math.min(1, (now - t0) / ms), e = p < .5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
+    svg.setAttribute('viewBox', from.map((v, i) => (v + (to[i] - v) * e).toFixed(2)).join(' '));
+    placeBubble();
+    if (p < 1) UI.viewAnim = requestAnimationFrame(step);
+  };
+  UI.viewAnim = requestAnimationFrame(step);
 }
 
 function doItem() {
@@ -641,11 +747,11 @@ function nextDeep() {
   if (!seen(3) && g.dep <= 89 && g.trust >= 10) return 3;
   if (!seen(4) && g.reached49) return 4;
   if (!seen(5) && g.reached9) return 5;
-  if (!seen(6) && g.reached3) return 6;
+  if (!seen(6) && g.reached1) return 6;
   return null;
 }
 
-function runDeep(n) {
+function runDeep(n, done) {
   const g = S.g, G = 'gloomy';
   g.seenDeep.push(n);
   if (n === 2) g.deep90 = false;
@@ -667,7 +773,7 @@ function runDeep(n) {
     lines.push({ who: G, text: '밖에 나가면… 내가 뭘 했으면 좋겠어?', choices: CHOICES, pick: i => { g.choice = i; } });
     lines.push({ who: G, text: '…응. 기억할게.' });
   }
-  dialog(lines);
+  dialog(lines, done);
 }
 const CHOICES = ['눈사람을 만들어 봐', '도서관 책을 전부 읽어 봐', '그냥 천천히 걸어 봐'];
 const CHOICE_END = ['…멀리 언덕 위에 작은 눈사람 하나가 보였다.', '…도서관에 매일 오는 조용한 손님이 생겼다고 한다.', '…눈길 위 발자국이 천천히, 멀리 이어졌다.'];
@@ -723,9 +829,9 @@ function runIntro() {
 }
 
 const TUTORIALS = {
-  room: ['여기는 글루미의 방입니다. 글루미는 깨어 있을 때 우울도에 따라 눈물을 흘립니다.', '말걸기는 1분마다 1회 충전(최대 3회). 신뢰도가 조금 오릅니다.', '티를 주면 우울도·신뢰도가 변합니다. 정화꽃 차는 우울도↑, 일반꽃 차는 우울도↓.'],
-  garden: ['정원입니다. 글루미의 눈물이 가습기에 모입니다.', '빈 칸에는 꽃이 자동으로 자랍니다(2시간). 다 자란 꽃을 눌러 수확하세요. 길게 누르면 폐기.', '가습기가 빈 채로 6시간이 지나면 꽃이 전부 시듭니다.'],
-  town: ['동네입니다. 드래그로 이동, 휠·핀치로 확대합니다. 많이 확대하면 지붕이 투명해집니다.', '보관함에서 꽃을 골라 빈 땅을 누르면 심어집니다. 마른 꽃은 누르면 물을 줍니다. 길게 누르면 뽑습니다.', '건강한 정화꽃은 반경 3칸을 정화합니다. 동네 곳곳에 퍼뜨려 심으세요.', '산책 중에 장소를 길게 누르면 "거기 가 봐"를 지시합니다. 글루미 집을 길게 누르면 귀가.'],
+  room: ['여기는 글루미의 방입니다. 글루미는 깨어 있을 때 우울도에 따라 눈물을 흘립니다.', '글루미를 누르면 말을 겁니다. 1분마다 1회 충전(최대 3회). 위쪽 초상화에 마우스를 올리면 상태가 보입니다.', '침대를 누르면 글루미가 잡니다. 자는 동안은 눈물이 나오지 않고 스트레스가 빨리 풀립니다.', '티를 주면 우울도·신뢰도가 변합니다. 정화꽃 차는 우울도↑, 일반꽃 차는 우울도↓.'],
+  garden: ['정원입니다. 글루미의 눈물이 가습기에 모입니다.', '정원 곳곳에 꽃이 자동으로 자랍니다(한 번에 최대 10송이, 2시간). 정화꽃은 5송이 중 1송이꼴. 다 자란 꽃 위를 드래그하면 한 번에 수확합니다. 길게 누르면 폐기.', '수확하거나 폐기한 꽃 몫의 새싹은 10초 뒤 다른 자리에 납니다.', '가습기가 빈 채로 6시간이 지나면 꽃이 전부 시듭니다.'],
+  town: ['동네입니다. 드래그로 이동, 휠·핀치로 확대합니다. 많이 확대하면 지붕이 투명해집니다.', '보관함에서 꽃을 골라 도로·건물·벤치가 아닌 곳을 누르면 그 자리에 심어집니다. 촘촘하게 원하는 모양으로 심을 수 있습니다. 마른 꽃은 누르면 물을 줍니다. 길게 누르면 뽑습니다.', '건강한 정화꽃은 바로 둘레(집 반 채 정도 거리)를 정화합니다. 동네 곳곳에 퍼뜨려 심으세요.', '건물·공원·꽃에 마우스를 올리면 상세 정보가 나옵니다.', '산책 중에 장소를 누르면 그곳에 들르게 합니다. 지시한 곳 위에는 등불이 뜹니다. 산책 중인 글루미를 누르면 지금 뭘 하는지 보입니다.'],
   lab: ['연구소입니다. 프론트 연구원을 누르면 메뉴가 열립니다.', '매일 처음 오면 출근 보상 10크레딧. 동네 정화율 10%마다 50크레딧.'],
 };
 function showTutorial(tab) {
@@ -868,7 +974,10 @@ function drawBubble() {
 function bubbleClick() {
   if (!UI.bubbleOn) return;
   if (BUBBLE.n < BUBBLE.text.length) { clearInterval(BUBBLE.timer); BUBBLE.n = BUBBLE.text.length; drawBubble(); }
-  else { UI.bubbleOn = false; $('#bubble').style.display = 'none'; }
+  else {
+    UI.bubbleOn = false; $('#bubble').style.display = 'none';
+    if (UI.closeup && UI.closeup.waitBubble) endCloseup();   // 차 한마디를 닫으면 클로즈업도 끝
+  }
 }
 // 말풍선을 글루미 머리 위에 붙인다 (글루미가 없으면 화면 가운데)
 function placeBubble() {
@@ -883,11 +992,12 @@ function placeBubble() {
 // ───────── 화면 렌더 ─────────
 
 function showTab(tab) {
+  if (tab !== 'room') endCloseup();
   UI.tab = tab;
   if (tab !== 'garden') UI.teaMode = false;
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === tab));
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  $('#actions').style.display = tab === 'room' ? 'flex' : 'none';
+  $('#actions').style.display = tab === 'room' && !UI.closeup ? 'flex' : 'none';
   if (tab === 'town') townResize();
   if (tab === 'lab' && S.introDone && !S.attended) { S.attended = true; S.credits += 10; toast('출근 보상 +10 크레딧'); }
   renderAll();
@@ -903,7 +1013,15 @@ function renderTop() {
   $('#depBar').style.width = (S.g ? S.g.dep : 0) + '%';
   $('#trustBar').style.width = (S.g ? S.g.trust : 0) + '%';
   $('#rank').textContent = RANKS[S.rank];
+  const g = S.g;
+  if (UI.portraitTip && g) setHtml($('#glTip'), gloomyInfo());
+  const left = g ? DEEP_MARKS.filter(m => !g.seenDeep.includes(m.n)) : [];
+  const marks = left.length ? left.map(m => [m.at, `우울도 ${m.label}: 차를 주면 글루미가 무언가 이야기할 것 같다`])
+    : g ? [[0, '우울도 0%: 무슨 일이 일어날 것 같다'], [100, '우울도 100%: 무슨 일이 일어날 것 같다']] : [];
+  setHtml($('#depMarks'), marks.map(([at, tip]) => `<span style="left:${at}%" title="${tip}"></span>`).join(''));
 }
+// 우울도 바의 물음표: 아직 보지 않은 딥토크가 열리는 경계. 다 보고 나면 엔딩 경계(0%·100%)에 물음표가 뜬다
+const DEEP_MARKS = [{ n: 6, at: 1, label: '1% 이하' }, { n: 5, at: 9, label: '9% 이하' }, { n: 4, at: 49, label: '49% 이하' }, { n: 2, at: 90, label: '90% 이상' }];
 
 // 지금 글루미가 어떤 자세·표정인지 정한다
 function gloomyLook() {
@@ -921,7 +1039,7 @@ function setHtml(el, html) { if (el._html !== html) { el._html = html; el.innerH
 function renderRoom() {
   const svg = $('#roomSvg');
   if (!svg.firstChild) {
-    svg.innerHTML = roomBgSVG() + '<g id="glLayer"></g><g id="fxLayer"></g>';
+    svg.innerHTML = roomBgSVG() + roomDeviceSVG() + '<rect id="bedHit" x="8" y="424" width="138" height="82" fill="transparent"/><g id="glLayer"></g><g id="teaLayer"></g><g id="fxLayer"></g>';
     svg.querySelector('#snowLayer').innerHTML = sleetSVG(90);
   }
   const L = gloomyLook();
@@ -940,11 +1058,14 @@ function renderRoom() {
   }
   placeBubble();
   const g = S.g; if (!g) return;
-  const st = g.walk ? '산책 중… (동네 탭에서 보기)' : isAsleep() ? (isNight() ? '밤잠 (0~8시)' : '자는 중') : g.sick ? '아픔' : g.sulk ? '삐짐' : '';
+  const st = g.walk ? `산책 중… 남은 ${fmtMS(walkRemain())} (동네 탭에서 보기)` : isAsleep() ? (isNight() ? '밤잠 (0~8시)' : '자는 중') : g.sick ? '아픔' : g.sulk ? '삐짐' : '';
   $('#roomStatus').textContent = st;
   $('#roomReturn').style.display = g.walk ? 'block' : 'none';
-  $('#btnTalk .sub').textContent = '●'.repeat(Math.floor(g.talk)) + '○'.repeat(3 - Math.floor(g.talk));
-  $('#btnWalk .sub').textContent = g.walkCharge >= 1 ? '●' : '○';
+  // 제습기: 물높이 = 가습기 잔량, 글루미가 눈물을 흘리는 동안 관에 물이 흐른다
+  const ratio = S.hum.drops / HUM_CAP[S.hum.level], lv = $('#roomLevel');
+  lv.setAttribute('height', (38 * ratio).toFixed(1)); lv.setAttribute('y', (619 - 38 * ratio).toFixed(1));
+  $('#roomFlow').style.display = !g.walk && !isAsleep() && !g.sick && tearPeriod() ? '' : 'none';
+  $('#btnWalk .sub').textContent = g.walk ? fmtMS(walkRemain()) : g.walkCharge >= 1 ? '●' : fmtMS((1 - g.walkCharge) * 600);
   $('#btnBath .sub').textContent = g.bathToday ? '✓' : '';
 }
 
@@ -992,33 +1113,52 @@ function renderGarden() {
     <button data-tea="pure" ${S.inv.pure ? '' : 'disabled'}>보관함 정화꽃 ${S.inv.pure}</button>
     <button data-tea="normal" ${S.inv.normal ? '' : 'disabled'}>보관함 일반꽃 ${S.inv.normal}</button>
     <button data-tea="cancel">취소</button>`);
-  setHtml($('#slots'), S.garden.map((s, i) => {
+  const svg = $('#gardenSvg');
+  if (!svg.firstChild) svg.innerHTML = gardenBgSVG() + '<g id="slots"></g>' + humidifierSVG();
+  // 꽃은 상태가 바뀔 때만 다시 그린다 (새싹 크기는 5% 단위). 남은 시간 글자는 매 틱 바뀌므로 라벨만 따로 갱신
+  // 빈 자리는 그리지 않는다. 멀리(위) 있는 꽃부터 그린다
+  setHtml($('#slots'), S.garden.map((s, i) => [s, i]).filter(([s]) => s).sort(([a], [b]) => GARDEN_SPOTS[a.spot][1] - GARDEN_SPOTS[b.spot][1]).map(([s, i]) => {
     const adult = slotAdult(s);
-    const view = s ? { type: s.type, wilted: s.wilted, adult, p: s.grown / gt } : null;
-    const label = !s ? '빈 칸' : s.wilted ? '시듦' : adult ? (s.type === 'pure' ? '정화꽃' : '일반꽃') : `성장 ${fmtDur(gt - s.grown)}`;
-    return `<div class="slot ${UI.teaMode && adult ? 'pick' : ''}" data-i="${i}">${slotSVG(view)}${label}</div>`;
+    return gardenFlowerSVG(i, { spot: s.spot, type: s.type, look: s.look, wilted: s.wilted, adult, p: Math.floor(s.grown / gt * 20) / 20 }, UI.teaMode && adult);
   }).join(''));
-  if (UI.tipSlot != null) $('#slotTip').innerHTML = slotInfo(UI.tipSlot);
+  if (UI.tipSlot != null) $('#slotTip').innerHTML = UI.tipSlot === 'hum' ? humInfo() : slotInfo(UI.tipSlot);
   if (Date.now() > UI.slotMsgUntil) $('#slotMsg').textContent = '';
-  const cap = HUM_CAP[S.hum.level], d = S.hum.drops;
-  $('#humWater').style.height = (d / cap * 100) + '%';
-  const using = S.garden.some(s => s && !s.wilted);
-  $('#humText').innerHTML = `<b>눈물 가습기</b> (확장 ${S.hum.level}단계)<br>${Math.floor(d).toLocaleString()} / ${cap.toLocaleString()}방울 (${(d / cap * 100).toFixed(1)}%)<br>다 쓰기까지 ${using && d > 0 ? fmtDur(d / 900 * H) : '--:--:--'}${d <= 0 ? `<br><span style="color:#f99">빈 지 ${fmtDur(S.hum.emptyFor)} (6시간이면 전부 시듦)</span>` : ''}`;
+  const cap = HUM_CAP[S.hum.level], d = S.hum.drops, ratio = d / cap;
+  const lv = $('#humLevel'); lv.setAttribute('height', (38 * ratio).toFixed(1)); lv.setAttribute('y', (617 - 38 * ratio).toFixed(1));
+  $('#mist').style.display = d > 0 && S.garden.some(s => s && !s.wilted) ? '' : 'none';
   $('#inv').textContent = `보관함: 정화꽃 ${S.inv.pure} · 일반꽃 ${S.inv.normal} · 눈물촉진제 ${S.inv.promoter}`;
+}
+
+// 가습기 상세 정보 (마우스를 올리면 보임)
+function humInfo() {
+  const cap = HUM_CAP[S.hum.level], d = S.hum.drops, using = S.garden.some(s => s && !s.wilted);
+  return `<b>눈물 가습기</b> (확장 ${S.hum.level}단계)<br>${Math.floor(d).toLocaleString()} / ${cap.toLocaleString()}방울 (${(d / cap * 100).toFixed(1)}%)<br>다 쓰기까지 ${using && d > 0 ? fmtDur(d / 900 * H) : '--:--:--'}${d <= 0 ? `<br><span style="color:#f99">빈 지 ${fmtDur(S.hum.emptyFor)} (6시간이면 전부 시듦)</span>` : ''}`;
 }
 
 // 정원 칸 상세 정보 (마우스를 올리면 보임)
 function slotInfo(i) {
   const s = S.garden[i];
-  if (!s) return '<b>빈 칸</b><br>가습기에 눈물이 있으면 새 꽃이 자동으로 자란다';
+  if (!s) return '<b>수확함</b>';
   if (s.wilted) return '<b>시든 꽃</b><br>상태: 시듦 (가습기가 6시간 비어 있었음)<br>수확 불가 · 길게 눌러 뽑기';
   if (!slotAdult(s)) {
     const pct = (s.grown / growTime() * 100).toFixed(0);
     return `<b>새싹</b><br>종류: 아직 모름 (다 자라면 판명)<br>상태: ${S.hum.drops > 0 ? '성장 중' : '성장 멈춤 (가습기 빔)'} ${pct}%<br>남은 시간: ${fmtDur(growTime() - s.grown)}`;
   }
   return s.type === 'pure'
-    ? '<b>정화꽃</b><br>상태: 다 자람 · 클릭하면 수확<br>동네에 심기: 반경 3칸 정화 (시간당 +0.5%p)<br>차: 우울도 +3, 신뢰도 +1'
-    : '<b>일반꽃</b><br>상태: 다 자람 · 클릭하면 수확<br>동네에 심기: 꾸미기용 (효과 없음)<br>차: 우울도 -3, 신뢰도 +2';
+    ? '<b>정화꽃</b><br>상태: 다 자람 · 드래그해서 수확<br>동네에 심기: 반경 1칸 정화 (시간당 +0.5%p)<br>차: 우울도 +3, 신뢰도 +1'
+    : '<b>일반꽃</b><br>상태: 다 자람 · 드래그해서 수확<br>동네에 심기: 꾸미기용 (효과 없음)<br>차: 우울도 -3, 신뢰도 +2';
+}
+// 글루미 상세 정보 (마우스를 올리면 보임). 취향·관심 분야는 산책에서 알아낸 것만 보인다
+function gloomyInfo() {
+  const g = S.g, known = g.known || (g.known = { tastes: [], genre: false });
+  const state = isAsleep() ? '자는 중' : g.sick ? '아픔' : g.sulk ? '삐짐' : isLethargic() ? '무기력' : isObsessed() ? '집착' : '깨어 있음';
+  const mood = moodBad() ? '나쁨' : moodGood() && g.stress < 70 ? '좋음' : '보통';
+  const clean = isDirty() ? '<span style="color:#f99">더러움</span>' : `깨끗함 (목욕 후 ${fmtDur((S.t - g.lastBath) / 1000).slice(0, 5)})`;
+  const talk = '●'.repeat(Math.floor(g.talk)) + '○'.repeat(3 - Math.floor(g.talk));
+  const row = (k, v) => `<tr><td>${k}</td><td>${v}</td></tr>`;
+  return `<b>글루미 ${g.no}호</b><table>${row('상태', state)}${row('기분', mood)}${row('위생', clean)}${row('스트레스', Math.round(g.stress))}${row('말걸기', talk)}
+    ${row('좋아하는 맛', known.tastes.length ? known.tastes.join(', ') : '???')}${row('관심 분야', known.genre ? g.prefs.genre : '???')}
+    ${row('최근 읽은 책', g.lastBook ? `『${esc(g.lastBook.title)}』` : '없음')}</table>`;
 }
 function slotMsg(text) { $('#slotMsg').textContent = text; UI.slotMsgUntil = Date.now() + 3000; }
 
@@ -1036,20 +1176,52 @@ function renderAll() {
 // ───────── 입력 ─────────
 
 // 탭/길게 누르기 구분 (길게 = 550ms)
-function onPress(el, selector, tap, long) {
-  let timer = 0, fired = false, target = null;
-  el.addEventListener('pointerdown', e => {
-    target = e.target.closest(selector); if (!target) return;
-    fired = false;
-    timer = setTimeout(() => { fired = true; long && long(target); }, 550);
+// 정원 입력: 꽃 위를 드래그하면 지나간 다 자란 꽃을 한 번에 수확 (나메코 재배키트식).
+// 그냥 누르면 그 꽃 하나 처리(수확·차 고르기·안내), 길게 누르면 폐기. 차 고르기 중에는 드래그 수확을 막는다
+function bindGardenInput() {
+  const svg = $('#gardenSvg');
+  let down = null, timer = 0, count = 0;
+  const slotAt = e => { const el = document.elementFromPoint(e.clientX, e.clientY), g = el && el.closest('#gardenSvg .slot'); return g ? +g.dataset.i : null; };
+  const harvest = i => { const s = S.garden[i]; if (!slotAdult(s)) return; S.inv[s.type]++; clearSlot(i); count++; };
+  svg.addEventListener('pointerdown', e => {
+    svg.setPointerCapture(e.pointerId);
+    down = { x: e.clientX, y: e.clientY, i: slotAt(e), moved: false }; count = 0;
+    clearTimeout(timer);
+    if (down.i != null) timer = setTimeout(() => {
+      if (down && !down.moved && S.garden[down.i]) { clearSlot(down.i); toast('꽃을 폐기했다'); renderGarden(); }
+      down = null;
+    }, 550);
   });
-  el.addEventListener('pointerup', () => { clearTimeout(timer); if (target && !fired) tap(target); target = null; });
-  el.addEventListener('pointerleave', () => { clearTimeout(timer); target = null; });
+  svg.addEventListener('pointermove', e => {
+    if (!down) return;
+    if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) { down.moved = true; clearTimeout(timer); if (!UI.teaMode && down.i != null) harvest(down.i); }
+    if (!down.moved || UI.teaMode) return;
+    const i = slotAt(e), before = count;
+    if (i != null) harvest(i);
+    if (count > before) renderGarden();
+  });
+  const up = () => {
+    clearTimeout(timer);
+    if (!down) return;
+    if (!down.moved && down.i != null) tapSlot(down.i);
+    else if (count) slotMsg(`${count}송이를 수확해 보관함에 넣었다`);
+    down = null; renderGarden();
+  };
+  svg.addEventListener('pointerup', up);
+  svg.addEventListener('pointercancel', up);
+}
+// 꽃 하나를 눌렀을 때: 차 고르기 중이면 그 꽃으로 차, 다 자랐으면 수확, 아니면 이유 안내
+function tapSlot(i) {
+  const s = S.garden[i]; if (!s) return;
+  if (s.wilted) return slotMsg('시든 꽃은 수확할 수 없다 · 길게 눌러 뽑기');
+  if (!slotAdult(s)) return slotMsg(`아직 자라는 중이다 · 남은 시간 ${fmtDur(growTime() - s.grown)}`);
+  if (UI.teaMode) return brewTea(s.type, i);
+  S.inv[s.type]++; clearSlot(i);
+  slotMsg(`${s.type === 'pure' ? '정화꽃' : '일반꽃'}을 수확해 보관함에 넣었다`);
 }
 
 function bindUI() {
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
-  $('#btnTalk').onclick = doTalk;
   $('#btnBath').onclick = () => doBath(false);
   $('#btnWalk').onclick = startWalk;
   $('#btnTea').onclick = startTea;
@@ -1058,34 +1230,41 @@ function bindUI() {
   document.addEventListener('pointerdown', startBgm, { once: true });
   document.addEventListener('click', buttonSound, true);
   $('#modal').onclick = () => { if (modalTap) modalTap(); };
-  $('#room').addEventListener('click', bubbleClick);
+  // 룸 클릭: 말풍선 타이핑 중이면 마저 띄우고, 침대면 재우기/깨우기, 글루미면 말걸기, 그 밖은 말풍선 닫기
+  $('#room').addEventListener('click', e => {
+    if (e.target.closest('#roomReturn')) return;
+    if (UI.closeup) return bubbleClick();   // 차 연출 중에는 말풍선 넘기기만
+    if (UI.bubbleOn && BUBBLE.n < BUBBLE.text.length) return bubbleClick();
+    const L = gloomyLook(), onGloomy = e.target.closest('#glLayer');
+    if (e.target.closest('#bedHit') || (onGloomy && L && L.pose === 'bed' && !S.g.sick)) return toggleSleep();
+    if (onGloomy) return doTalk();
+    bubbleClick();
+  });
+  // 상단 초상화에 마우스를 올리면 글루미 상세 정보 (초상화 바로 아래)
+  $('#portrait').addEventListener('mouseenter', () => {
+    if (!S.g) return;
+    const tip = $('#glTip'), r = $('#portrait').getBoundingClientRect(), app = $('#app').getBoundingClientRect();
+    tip.innerHTML = gloomyInfo(); tip.style.display = 'block';
+    tip.style.left = (r.left - app.left) + 'px'; tip.style.top = (r.bottom - app.top + 6) + 'px';
+    UI.portraitTip = true;
+  });
+  $('#portrait').addEventListener('mouseleave', () => { $('#glTip').style.display = 'none'; UI.portraitTip = false; });
   $('#teaBanner').onclick = e => {
     const t = e.target.dataset.tea; if (!t) return;
     if (t === 'cancel') { UI.teaMode = false; showTab('room'); } else brewTea(t, null);
   };
-  onPress($('#slots'), '.slot', el => {
-    const i = +el.dataset.i, s = S.garden[i];
-    if (!s) return slotMsg('빈 칸이라 수확할 꽃이 없다');
-    if (s.wilted) return slotMsg('시든 꽃은 수확할 수 없다 · 길게 눌러 뽑기');
-    if (!slotAdult(s)) return slotMsg(`아직 자라는 중이다 · 남은 시간 ${fmtDur(growTime() - s.grown)}`);
-    if (UI.teaMode) return brewTea(s.type, i);
-    S.inv[s.type]++; S.garden[i] = null;
-    slotMsg(`${s.type === 'pure' ? '정화꽃' : '일반꽃'}을 수확해 보관함에 넣었다`);
-    renderGarden();
-  }, el => {
-    const i = +el.dataset.i; if (!S.garden[i]) return;
-    S.garden[i] = null; toast('꽃을 폐기했다'); renderGarden();
-  });
-  $('#slots').addEventListener('mousemove', e => {
-    const el = e.target.closest('.slot'), tip = $('#slotTip');
-    if (!el) { UI.tipSlot = null; tip.style.display = 'none'; return; }
-    UI.tipSlot = +el.dataset.i;
-    tip.innerHTML = slotInfo(UI.tipSlot); tip.style.display = 'block';
+  bindGardenInput();
+  // 꽃·가습기에 마우스를 올리면 상세 정보
+  $('#gardenSvg').addEventListener('mousemove', e => {
+    const el = e.target.closest('.slot'), hum = e.target.closest('#humDev'), tip = $('#slotTip');
+    if (!el && !hum) { UI.tipSlot = null; tip.style.display = 'none'; return; }
+    UI.tipSlot = el ? +el.dataset.i : 'hum';
+    tip.innerHTML = el ? slotInfo(UI.tipSlot) : humInfo(); tip.style.display = 'block';
     const r = $('#garden').getBoundingClientRect();
     tip.style.left = Math.min(e.clientX - r.left + 12, r.width - 230) + 'px';
-    tip.style.top = (e.clientY - r.top + $('#garden').scrollTop + 14) + 'px';
+    tip.style.top = Math.max(6, Math.min(e.clientY - r.top + 14, r.height - tip.offsetHeight - 6)) + 'px';
   });
-  $('#slots').addEventListener('mouseleave', () => { UI.tipSlot = null; $('#slotTip').style.display = 'none'; });
+  $('#gardenSvg').addEventListener('mouseleave', () => { UI.tipSlot = null; $('#slotTip').style.display = 'none'; });
   $('#returnBtn').onclick = returnNow;
   $('#roomReturn').onclick = returnNow;
   $('#labSvg').addEventListener('click', e => { if (e.target.closest('#front')) labMenu(); });
@@ -1175,7 +1354,7 @@ function tick() {
   lastFrame = now;
   if (S.introDone && !S.ending) simulate(realDt * S.speed);
   if (S.g) checkEnding();
-  if (!modalOpen() && S.introDone) {
+  if (!modalOpen() && S.introDone && !UI.closeup) {
     if (S.ending) runEnding();
     else if (S.pendingPromo) runPromotion();
     else if (S.pendingReport && UI.tab === 'room' && !isWalking()) showReport();
@@ -1197,6 +1376,10 @@ function boot() {
   if (fresh) S = newState();
   townInit();
   bindUI(); bindDev(); applyVolume();
+  if (S.g && !S.g.known) S.g.known = { tastes: [], genre: false };   // 예전 저장 호환
+  while (S.garden.length < 10) S.garden.push(null);   // 예전 저장 호환 (인큐베이터 5칸 → 정원 10송이)
+  if (!S.gardenWait) S.gardenWait = Array(10).fill(0);
+  S.garden.forEach(s => { if (s && s.spot == null) s.spot = freeSpot(); });
   if (!fresh) catchUp(Date.now() - S.lastReal);
   if (S.g) S.g.walk = S.g.walk || null;
   showTab('room');                 // 다시 접속하면 항상 룸에서 시작
